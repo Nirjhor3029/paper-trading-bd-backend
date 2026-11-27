@@ -91,7 +91,6 @@ class StockService {
     }
   }
   async getStockTopbar() {
-    console.log("asdf")
     const data = StockMetadata.aggregate([
       {
         $lookup: {

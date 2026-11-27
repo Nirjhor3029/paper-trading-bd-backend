@@ -2,51 +2,34 @@ const app = require('./src/app');
 const connectDB = require('./src/config/database');
 const config = require('./src/config');
 const logger = require('./src/utils/logger');
+const { startWorker, stopWorker } = require('./src/jobs/worker');
 
 const PORT = config.port;
 
 const startServer = async () => {
   try {
-    // Connect to MongoDB
     await connectDB();
-    
-    // Start server
+
     const server = app.listen(PORT, () => {
-      const apiBase = `http://localhost:${PORT}`;
-      
-      console.log('\n' + '='.repeat(60));
-      console.log('🚀 DSE Trading Backend API - Server Ready');
-      console.log('='.repeat(60));
-      console.log(`\n📍 Environment : ${config.env}`);
-      console.log(`🔗 Server URL  : ${apiBase}\n`);
-      
-      console.log('📊 Available API Endpoints:');
-      console.log('-'.repeat(60));
-      console.log(`  GET  ${apiBase}/`);
-      console.log(`  GET  ${apiBase}/api/health`);
-      console.log(`  GET  ${apiBase}/api/stocks`);
-      console.log(`  GET  ${apiBase}/api/stocks/metadata`);
-      console.log(`  GET  ${apiBase}/api/stocks/:code`);
-      console.log(`  GET  ${apiBase}/api/stocks/:code/history?days=30`);
-      console.log(`  PUT  ${apiBase}/api/stocks/:code/metadata`);
-      console.log(`  GET  ${apiBase}/api/leaderboard`);
-      console.log(`  GET  ${apiBase}/api/leaderboard/me`);
-      console.log('-'.repeat(60) + '\n');
-      
-      logger.info(`Server running in ${config.env} mode on port ${PORT}`);
+      logger.info(`DSE Trading API running in ${config.env} mode on http://localhost:${PORT}`);
+      logger.info(`Flutter app API: http://localhost:${PORT}/api/v1`);
     });
 
-    // Graceful shutdown
-    process.on('SIGTERM', () => {
-      logger.info('SIGTERM received. Closing server...');
+    if (config.worker.enabled) startWorker();
+
+    const shutdown = (signal) => {
+      logger.info(`${signal} received. Closing server...`);
+      stopWorker();
       server.close(() => {
         logger.info('Server closed.');
         process.exit(0);
       });
-    });
-
+      setTimeout(() => process.exit(1), 10000).unref();
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
   } catch (error) {
-    logger.error('Failed to start server:', error);
+    logger.error(`Failed to start server: ${error.message}`);
     process.exit(1);
   }
 };

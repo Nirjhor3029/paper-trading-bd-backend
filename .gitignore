@@ -21,3 +21,7 @@ benchmarks/graphs
 
 .env
 .env.*
+# local in-memory MongoDB data (pnpm dev:memory)
+.devdata/
+
+!.env.example

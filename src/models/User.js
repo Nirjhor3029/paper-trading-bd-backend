@@ -13,7 +13,8 @@ const userSchema = new mongoose.Schema({
     },
     password: {
         type: String,
-        required: [true, 'Password is required'],
+        // Google sign-in users have no password.
+        required: [function requirePassword() { return !this.googleId; }, 'Password is required'],
         minlength: 6,
         select: false,
     },
@@ -33,6 +34,15 @@ const userSchema = new mongoose.Schema({
         enum: ['free', 'premium'],
         default: 'free',
     },
+    role: {
+        type: String,
+        enum: ['user', 'admin'],
+        default: 'user',
+    },
+    lastResetAt: { type: Date, default: null },
+    passwordResetOtpHash: { type: String, select: false },
+    passwordResetOtpExpires: { type: Date, select: false },
+    passwordResetOtpAttempts: { type: Number, default: 0, select: false },
     premiumExpiresAt: { type: Date, default: null },
 
     isActive: { type: Boolean, default: true },
@@ -45,6 +55,7 @@ const userSchema = new mongoose.Schema({
         totalTrades: { type: Number, default: 0 },
         totalBuys: { type: Number, default: 0 },
         totalSells: { type: Number, default: 0 },
+        winningSells: { type: Number, default: 0 },
         totalProfit: { type: Number, default: 0 },
         totalLoss: { type: Number, default: 0 },
         netPnL: { type: Number, default: 0 },
@@ -68,17 +79,23 @@ userSchema.pre('save', async function () {
 });
 
 userSchema.methods.comparePassword = async function (plain) {
+    if (!this.password) return false;
     return bcrypt.compare(plain, this.password);
 };
 
 userSchema.methods.toPublic = function () {
+    const stats = this.stats ? (this.stats.toObject ? this.stats.toObject() : { ...this.stats }) : {};
+    stats.winRate = stats.totalSells ? Math.round((stats.winningSells / stats.totalSells) * 10000) / 100 : 0;
     return {
         id: this._id,
         name: this.name,
         email: this.email,
         avatar: this.avatar,
         tier: this.tier,
-        stats: this.stats,
+        role: this.role,
+        hasPassword: Boolean(this.password) || !this.googleId,
+        lastResetAt: this.lastResetAt,
+        stats,
         createdAt: this.createdAt,
     };
 };

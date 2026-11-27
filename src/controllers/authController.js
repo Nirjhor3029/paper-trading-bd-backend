@@ -2,70 +2,46 @@ const authService = require('../services/authService');
 const AuthDTO = require('../dtos/auth.dto');
 const ResponseFormatter = require('../utils/response');
 
+/** Legacy /api/auth/* endpoints for the old React Native app. New clients use /api/v1/auth. */
 class AuthController {
-  async register(req, res, next) {
-    try {
-      const { name, email, password } = req.body;
-      const { user, token } = await authService.register({ name, email, password });
-      const data = AuthDTO.toRegisterResponse(user, token);
-      ResponseFormatter.created(res, data, 'Registration successful');
-    } catch (error) {
-      next(error);
-    }
+  async register(req, res) {
+    const { user, token } = await authService.register(req.body);
+    ResponseFormatter.created(res, AuthDTO.toRegisterResponse(user, token), 'Registration successful');
   }
 
-  async login(req, res, next) {
-    try {
-      const { email, password } = req.body;
-      const { user, token } = await authService.login({ email, password });
-      const data = AuthDTO.toLoginResponse(user, token);
-      ResponseFormatter.success(res, data, 'Login successful');
-    } catch (error) {
-      next(error);
-    }
+  async login(req, res) {
+    const { user, token } = await authService.login(req.body);
+    ResponseFormatter.success(res, AuthDTO.toLoginResponse(user, token), 'Login successful');
   }
 
-  async getProfile(req, res, next) {
-    try {
-      const { user, wallet } = await authService.getProfile(req.user._id);
-      const data = AuthDTO.toProfileResponse(user, wallet);
-      ResponseFormatter.success(res, data, 'Profile retrieved successfully');
-    } catch (error) {
-      next(error);
-    }
+  async getProfile(req, res) {
+    const { user, wallet } = await authService.getProfile(req.user._id);
+    ResponseFormatter.success(res, AuthDTO.toProfileResponse(user, wallet), 'Profile retrieved successfully');
   }
 
-  async forgotPassword(req, res, next) {
-    try {
-      const { email } = req.body;
-      const result = await authService.forgotPassword({ email });
-      ResponseFormatter.success(res, result, result.message);
-    } catch (error) {
-      next(error);
-    }
+  async forgotPassword(req, res) {
+    // The code is emailed; it is never part of the response.
+    const result = await authService.forgotPassword(req.body);
+    ResponseFormatter.success(res, null, result.message);
   }
 
-  async resetPassword(req, res, next) {
-    try {
-      const { token, password } = req.body;
-      const { user, token: jwtToken } = await authService.resetPassword({ token, password });
-      const data = AuthDTO.toLoginResponse(user, jwtToken);
-      ResponseFormatter.success(res, data, 'Password reset successful');
-    } catch (error) {
-      next(error);
-    }
+  async resetPassword(req, res) {
+    const { user, token } = await authService.resetPassword(req.body);
+    ResponseFormatter.success(res, AuthDTO.toLoginResponse(user, token), 'Password reset successful');
   }
 
-  async changePassword(req, res, next) {
-    try {
-      const { currentPassword, newPassword } = req.body;
-      const { user, token } = await authService.changePassword(req.user._id, { currentPassword, newPassword });
-      const data = AuthDTO.toLoginResponse(user, token);
-      ResponseFormatter.success(res, data, 'Password changed successfully');
-    } catch (error) {
-      next(error);
-    }
+  async changePassword(req, res) {
+    const { user, token } = await authService.changePasswordLegacy(req.user._id, req.body);
+    ResponseFormatter.success(res, AuthDTO.toLoginResponse(user, token), 'Password changed successfully');
   }
 }
 
-module.exports = new AuthController();
+const c = new AuthController();
+module.exports = {
+  register: (req, res) => c.register(req, res),
+  login: (req, res) => c.login(req, res),
+  getProfile: (req, res) => c.getProfile(req, res),
+  forgotPassword: (req, res) => c.forgotPassword(req, res),
+  resetPassword: (req, res) => c.resetPassword(req, res),
+  changePassword: (req, res) => c.changePassword(req, res),
+};

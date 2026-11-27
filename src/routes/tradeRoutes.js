@@ -8,7 +8,8 @@ const { validate } = require('../middlewares/validationMiddleware');
 const validateTrade = validate(Joi.object({
   stockCode: Joi.string().trim().uppercase().required(),
   quantity: Joi.number().integer().min(1).required(),
-  price: Joi.number().positive().required(),
+  // Ignored: the server fills at the latest market price. Accepted so old clients keep working.
+  price: Joi.number().positive(),
 }));
 
 router.post('/trades/buy', protect, validateTrade, tradeController.buy);

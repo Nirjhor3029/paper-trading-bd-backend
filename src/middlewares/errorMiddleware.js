@@ -1,51 +1,43 @@
 const logger = require('../utils/logger');
 const ResponseFormatter = require('../utils/response');
-const {
-  AppError,
-  BadRequestError,
-  UnauthorizedError,
-  ForbiddenError,
-  NotFoundError,
-  ConflictError,
-  ValidationError,
-  RateLimitError,
-  InternalServerError,
-  ServiceUnavailableError,
-} = require('../utils/errors');
+const { NotFoundError } = require('../utils/errors');
 
 /**
  * 404 Not Found Middleware
  * Catches requests to non-existent routes
  */
 const notFound = (req, res, next) => {
-  const error = new NotFoundError(`Route ${req.originalUrl}`);
-  next(error);
+  next(new NotFoundError(`Route ${req.originalUrl}`));
 };
 
 /**
  * Global Error Handler
  * Handles all errors and sends consistent responses
  */
+// eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, next) => {
-  // Log the error
-  const logLevel = err.statusCode >= 500 ? 'error' : 'warn';
+  const statusCode = err.statusCode || err.status || 500;
+
+  const logLevel = statusCode >= 500 ? 'error' : 'warn';
   logger[logLevel](`${err.name || 'Error'}: ${err.message}`, {
-    stack: err.stack,
+    stack: statusCode >= 500 ? err.stack : undefined,
     path: req.path,
     method: req.method,
-    statusCode: err.statusCode,
+    statusCode,
   });
-
-  // Default to 500 if status code not set
-  const statusCode = err.statusCode || res.statusCode === 200 ? 500 : res.statusCode;
 
   // Operational errors (expected)
   if (err.isOperational) {
     return ResponseFormatter.error(res, err.message, statusCode, err.details || null);
   }
 
+  // Malformed JSON body
+  if (err.type === 'entity.parse.failed') {
+    return ResponseFormatter.error(res, 'Request body is not valid JSON', 400);
+  }
+
   // Mongoose validation error
-  if (err.name === 'ValidationError') {
+  if (err.name === 'ValidationError' && err.errors) {
     const details = Object.values(err.errors).map((e) => e.message);
     return ResponseFormatter.validationError(res, details);
   }
@@ -57,7 +49,7 @@ const errorHandler = (err, req, res, next) => {
 
   // Duplicate key error (MongoDB)
   if (err.code === 11000) {
-    const field = Object.keys(err.keyValue)[0];
+    const field = Object.keys(err.keyValue || {})[0] || 'value';
     return ResponseFormatter.error(res, `${field} already exists`, 409);
   }
 
@@ -70,16 +62,11 @@ const errorHandler = (err, req, res, next) => {
     return ResponseFormatter.error(res, 'Token expired', 401);
   }
 
-  // Development vs Production error details
-  const message = process.env.NODE_ENV === 'production' && !err.isOperational
-    ? 'Something went wrong'
-    : err.message;
+  const isProd = process.env.NODE_ENV === 'production';
+  const message = isProd && statusCode >= 500 ? 'Something went wrong' : err.message;
+  const details = isProd ? null : { stack: err.stack };
 
-  const details = process.env.NODE_ENV === 'production'
-    ? null
-    : { stack: err.stack };
-
-  ResponseFormatter.error(res, message, statusCode, details);
+  return ResponseFormatter.error(res, message, statusCode, details);
 };
 
 module.exports = { notFound, errorHandler };

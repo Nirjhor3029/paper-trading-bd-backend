@@ -1,48 +1,57 @@
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { UnauthorizedError } = require('../utils/errors');
+const tokenService = require('../services/tokenService');
+const { UnauthorizedError, ForbiddenError } = require('../utils/errors');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dse-trading-jwt-secret-dev';
+const readBearer = (req) => {
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : null;
+};
+
+const resolveUser = async (token) => {
+  let userId;
+  try {
+    userId = tokenService.verifyAccess(token);
+  } catch (error) {
+    if (error.name === 'TokenExpiredError') throw new UnauthorizedError('Token expired');
+    throw new UnauthorizedError('Invalid token');
+  }
+  const user = await User.findById(userId);
+  if (!user) throw new UnauthorizedError('User belonging to this token no longer exists');
+  if (!user.isActive) throw new UnauthorizedError('User account is deactivated');
+  return user;
+};
 
 const protect = async (req, res, next) => {
   try {
-    let token;
-
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      token = req.headers.authorization.split(' ')[1];
-    }
-
-    if (!token) {
-      return next(new UnauthorizedError('Not authorized, no token provided'));
-    }
-
-    const decoded = jwt.verify(token, JWT_SECRET);
-
-    const user = await User.findById(decoded.id);
-
-    if (!user) {
-      return next(new UnauthorizedError('User belonging to this token no longer exists'));
-    }
-
-    if (!user.isActive) {
-      return next(new UnauthorizedError('User account is deactivated'));
-    }
-
-    req.user = user;
-    next();
+    const token = readBearer(req);
+    if (!token) return next(new UnauthorizedError('Not authorized, no token provided'));
+    req.user = await resolveUser(token);
+    return next();
   } catch (error) {
-    if (error.name === 'JsonWebTokenError') {
-      return next(new UnauthorizedError('Invalid token'));
-    }
-    if (error.name === 'TokenExpiredError') {
-      return next(new UnauthorizedError('Token expired'));
-    }
-    next(error);
+    return next(error);
   }
 };
 
-const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, JWT_SECRET, { expiresIn: '7d' });
+/** Attaches req.user when a valid token is present, but never rejects. */
+const optionalAuth = async (req, res, next) => {
+  const token = readBearer(req);
+  if (token) {
+    try {
+      req.user = await resolveUser(token);
+    } catch (e) {
+      req.user = null;
+    }
+  }
+  next();
 };
 
-module.exports = { protect, generateToken };
+const requireAdmin = (req, res, next) => {
+  if (!req.user) return next(new UnauthorizedError());
+  if (req.user.role !== 'admin') return next(new ForbiddenError('Admin access required'));
+  return next();
+};
+
+// Kept for older imports.
+const generateToken = (userId) => tokenService.signLegacy(userId);
+
+module.exports = { protect, optionalAuth, requireAdmin, generateToken };

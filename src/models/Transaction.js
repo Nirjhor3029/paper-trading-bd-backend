@@ -29,6 +29,9 @@ const transactionSchema = new mongoose.Schema({
         required: true,
         min: [0.01, 'Amount must be positive'],
     },
+    // Brokerage fee included in `amount` (BUY: amount = gross + fee, SELL: amount = gross - fee).
+    // Recorded on the same ledger row so the fee is never counted twice.
+    fee: { type: Number, default: 0 },
     balanceBefore: { type: Number, required: true },
     balanceAfter: { type: Number, required: true },
     tradeId: {

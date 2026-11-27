@@ -1,56 +1,59 @@
+const orderService = require('../services/orderService');
 const tradeService = require('../services/tradeService');
 const TradeDTO = require('../dtos/trade.dto');
 const HoldingDTO = require('../dtos/holding.dto');
 const ResponseFormatter = require('../utils/response');
-const StockPrice = require('../models/StockPrice');
+const priceService = require('../services/priceService');
+const { BadRequestError } = require('../utils/errors');
 
+/**
+ * Legacy /api/trades/* endpoints used by the old React Native app.
+ * They now go through the same order engine as /api/v1/orders: the price
+ * the client sends is ignored and the server fills at the latest LTP.
+ */
 class TradeController {
-  async buy(req, res, next) {
-    try {
-      const { stockCode, quantity, price } = req.body;
-      const trade = await tradeService.buy(req.user._id, { stockCode, quantity, price });
-      const data = TradeDTO.toTradeResponse(trade);
-      ResponseFormatter.created(res, data, 'Buy order executed successfully');
-    } catch (error) {
-      next(error);
+  async place(req, res, side) {
+    const { stockCode, quantity } = req.body;
+    const { order } = await orderService.placeOrder(req.user._id, { stockCode, side, quantity });
+    if (order.status === 'REJECTED') {
+      throw new BadRequestError(orderService.REJECT[order.rejectReason] || 'Order rejected');
     }
+    if (order.status === 'PENDING') {
+      return ResponseFormatter.success(res, { orderId: order._id, status: 'PENDING', stockCode: order.stockCode, side, quantity }, 'Market is closed. The order will fill when it opens.', 202);
+    }
+    const trade = await tradeService.findByOrder(order._id);
+    return ResponseFormatter.created(res, TradeDTO.toTradeResponse(trade), `${side === 'BUY' ? 'Buy' : 'Sell'} order executed successfully`);
   }
 
-  async sell(req, res, next) {
-    try {
-      const { stockCode, quantity, price } = req.body;
-      const trade = await tradeService.sell(req.user._id, { stockCode, quantity, price });
-      const data = TradeDTO.toTradeResponse(trade);
-      ResponseFormatter.created(res, data, 'Sell order executed successfully');
-    } catch (error) {
-      next(error);
-    }
+  async buy(req, res) {
+    return this.place(req, res, 'BUY');
   }
 
-  async getTrades(req, res, next) {
-    try {
-      const limit = parseInt(req.query.limit) || 50;
-      const skip = parseInt(req.query.skip) || 0;
-      const { trades, total } = await tradeService.getUserTrades(req.user._id, { limit, skip });
-      const data = TradeDTO.toTradesResponse(trades);
-      ResponseFormatter.paginated(res, data, skip / limit + 1, limit, total, 'Trades retrieved successfully');
-    } catch (error) {
-      next(error);
-    }
+  async sell(req, res) {
+    return this.place(req, res, 'SELL');
   }
 
-  async getHoldings(req, res, next) {
-    try {
-      const holdings = await tradeService.getUserHoldings(req.user._id);
-      const data = await Promise.all(holdings.map(async (h) => {
-        const latestPrice = await StockPrice.findOne({ stockId: h.stockId }).sort({ date: -1 });
-        return HoldingDTO.toHoldingResponse(h, latestPrice);
-      }));
-      ResponseFormatter.success(res, data, 'Holdings retrieved successfully');
-    } catch (error) {
-      next(error);
-    }
+  async getTrades(req, res) {
+    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 200);
+    const skip = parseInt(req.query.skip, 10) || 0;
+    const { trades, total } = await tradeService.getUserTrades(req.user._id, { limit, skip });
+    ResponseFormatter.paginated(res, TradeDTO.toTradesResponse(trades), Math.floor(skip / limit) + 1, limit, total, 'Trades retrieved successfully');
+  }
+
+  async getHoldings(req, res) {
+    const holdings = await tradeService.getUserHoldings(req.user._id);
+    const data = await Promise.all(holdings.map(async (h) => {
+      const latestPrice = await priceService.latestPrice(h.stockId);
+      return HoldingDTO.toHoldingResponse(h, latestPrice);
+    }));
+    ResponseFormatter.success(res, data, 'Holdings retrieved successfully');
   }
 }
 
-module.exports = new TradeController();
+const controller = new TradeController();
+module.exports = {
+  buy: (req, res) => controller.buy(req, res),
+  sell: (req, res) => controller.sell(req, res),
+  getTrades: (req, res) => controller.getTrades(req, res),
+  getHoldings: (req, res) => controller.getHoldings(req, res),
+};

@@ -167,7 +167,6 @@ class StockController {
       // 1. Resolve metadata
       const meta = await stockRepository.findMetadataByCode(symbol);
 
-      console.log("meta", meta)
       if (!meta) {
         return res.status(404).json({ success: false, message: `Stock '${symbol}' not found` });
       }

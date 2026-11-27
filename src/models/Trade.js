@@ -18,6 +18,11 @@ const tradeSchema = new mongoose.Schema({
         uppercase: true,
         index: true,
     },
+    orderId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Order',
+        default: null,
+    },
     side: {
         type: String,
         enum: ['BUY', 'SELL'],

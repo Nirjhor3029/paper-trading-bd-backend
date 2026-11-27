@@ -1,22 +1,25 @@
+const { round2 } = require('../utils/money');
+const { changePercent } = require('../services/priceService');
+
 class HoldingDTO {
   static toHoldingResponse(holding, latestPrice) {
+    const costBasis = holding.costBasis > 0 ? holding.costBasis : holding.avgBuyPrice * holding.quantity;
+    const ltp = latestPrice ? latestPrice.ltp : null;
+    const currentValue = ltp != null ? round2(holding.quantity * ltp) : null;
+    const pnl = currentValue != null ? round2(currentValue - costBasis) : null;
     return {
       stockCode: holding.stockCode,
       quantity: holding.quantity,
-      avgBuyPrice: holding.avgBuyPrice,
-      currentPrice: latestPrice ? latestPrice.ltp : null,
+      avgBuyPrice: round2(holding.avgBuyPrice),
+      currentPrice: ltp,
       change: latestPrice ? latestPrice.change : null,
-      changePercent: latestPrice ? latestPrice.changePercent : null,
-      investedValue: holding.totalBuyCost,
-      currentValue: latestPrice ? holding.quantity * latestPrice.ltp : null,
-      pnl: latestPrice ? (latestPrice.ltp - holding.avgBuyPrice) * holding.quantity : null,
-      pnlPercent: latestPrice ? ((latestPrice.ltp - holding.avgBuyPrice) / holding.avgBuyPrice * 100).toFixed(2) : null,
-      realizedPnL: holding.realizedPnL,
+      changePercent: latestPrice ? changePercent(latestPrice) : null,
+      investedValue: round2(costBasis),
+      currentValue,
+      pnl,
+      pnlPercent: pnl != null && costBasis > 0 ? (pnl / costBasis * 100).toFixed(2) : null,
+      realizedPnL: round2(holding.realizedPnL || 0),
     };
-  }
-
-  static toHoldingsResponse(holdings) {
-    return holdings.map(h => HoldingDTO.toHoldingResponse(h));
   }
 }
 

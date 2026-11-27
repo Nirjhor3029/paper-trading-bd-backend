@@ -171,7 +171,7 @@ class StockRepository {
     return StockMetadata.findOneAndUpdate(
       { code: code.toUpperCase() },
       { ...updates, lastUpdated: new Date() },
-      { new: true }
+      { returnDocument: 'after' }
     );
   }
 
@@ -231,10 +231,8 @@ class StockRepository {
     return StockPrice.findOne({ stockId }).sort({ date: -1 }).lean();
   }
   async findMetadataByCode(code) {
-    console.log(code)
 
     const res = await StockMetadata.findOne({ code: code.toUpperCase() }).lean();
-    console.log(res, "---------------------")
     return res
   }
 }
